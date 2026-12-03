@@ -35,7 +35,7 @@ logger = logging.getLogger('mardid')
 
 
 class DatasetSubmissionView(TemplateView):
-    template_name = 'core/forms/form_dataset_submission.html'
+    template_name = 'core/forms/form_dataset.html'
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -47,6 +47,7 @@ class DatasetSubmissionView(TemplateView):
         # context['file_submission_form'] = FileSubmissionForm(data_object)
         context['dataset'] = data_object
         context['status_form'] = DatasetSubmissionStatusForm(instance=data_object)
+        context['type_form'] = DatasetSubmissionTypeForm(instance=data_object)
         context['dataset_comments_form'] = DatasetCommentsForm(data_object, self.request.user)
         return context
 
@@ -87,6 +88,50 @@ class DatasetSubmissionArchiveForm(forms.Form):
                 ),
                 css_id="div_id_archive_message_form"
             )
+        )
+
+
+class DatasetSubmissionTypeForm(ModelForm):
+    class Meta:
+        model = models.Datasets
+        fields = ['datatype']
+        labels = {
+            'datatype': _('Dataset Type'),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields['datatype'].initial = self.instance.datatype.pk if self.instance.datatype else -1
+
+        self.helper = FormHelper()
+        self.helper.form_tag = False
+
+        submit_url = reverse_lazy('core:update_dataset_type_form', args=[self.instance.id])
+
+        btn_submit_attrs = {
+            'title': _("Update Type"),
+            'hx-target': "#form_id_dataset_type",
+            'hx-swap': "innerHTML",
+            'hx-post': submit_url
+        }
+
+        btn_label = _("Update Type")
+        btn_submit = StrictButton(f'<span class="bi bi-check-square me-2"></span>{btn_label}',
+                                  css_class='btn btn-primary btn-sm mb-1',
+                                  **btn_submit_attrs)
+
+        self.helper.layout = Layout(
+            Hidden('dataset', self.instance.pk),
+            Div(
+                Row(
+                    Column(Field('datatype'), css_class='form-control-sm'),
+                ),
+                Div(
+                    btn_submit
+                ),
+                css_class="card card-body mb-2 border border-dark bg-light"
+            ),
         )
 
 
@@ -304,6 +349,32 @@ def clear_submission_form(request, dataset_id):
     form = render_to_string('core/partials/form_dataset_submission.html', context={'dataset': dataset}, request=request)
     soup = BeautifulSoup(form, 'html.parser')
     return HttpResponse(soup.find('form'))
+
+
+def update_dataset_type_form(request, dataset_id):
+    dataset = models.Datasets.objects.get(pk=dataset_id)
+
+    form = DatasetSubmissionTypeForm(request.POST, instance=dataset)
+    if form.is_valid():
+        dataset: Datasets = form.save()
+
+        context = {
+            'csrf_token': get_token(request)  # Add CSRF token to the context
+        }
+        form = DatasetSubmissionTypeForm(instance=dataset)
+        response = HttpResponse(render_crispy_form(form, context=context))
+        response['HX-Trigger'] = "dataset_type_updated"
+        return response
+
+    return form
+
+
+def dataset_type(request, dataset_id: int):
+    if request.method == 'GET':
+        dataset = models.Datasets.objects.get(pk=dataset_id)
+        return HttpResponse(f" - {dataset.datatype.name}" if dataset.datatype else '')
+
+    return None
 
 
 def update_dataset_status_form(request, dataset_id):
@@ -531,33 +602,34 @@ def update_dataset_subscribe(request, dataset_id, subscribe):
         dataset.subscribers.remove(request.user)
 
     context = { 'dataset': dataset }
-    subscribe = render_to_string('core/forms/form_dataset_submission.html#subscribe_partial', context, request)
+    subscribe = render_to_string('core/forms/form_dataset.html#subscribe_partial', context, request)
 
     response = HttpResponse(subscribe)
     response['HX-Trigger'] = "dataset_subscription_updated"
     return response
 
 urlpatterns = [
-    path('dataset/submission/<int:dataset_id>', DatasetSubmissionView.as_view(), name='dataset_submission_view'),
+    path('dataset/<int:dataset_id>', DatasetSubmissionView.as_view(), name='dataset_submission_view'),
 
-    path('dataset/submission/form/clear/<int:dataset_id>', clear_submission_form, name='clear_form_dataset_submission'),
+    path('dataset/form/clear/<int:dataset_id>', clear_submission_form, name='clear_form_dataset_submission'),
 
-    path('dataset/submission/status/update/<int:dataset_id>', update_dataset_status_form,
-         name='update_dataset_status_form'),
-    path('dataset/submission/status/update/icon/<int:dataset_id>', update_dataset_status,
-         name='update_dataset_status'),
-    path('dataset/submission/status/update/subscribe/<int:dataset_id>/<str:subscribe>', update_dataset_subscribe,
+    path('dataset/type/update/<int:dataset_id>', update_dataset_type_form, name='update_dataset_type_form'),
+    path('dataset/type/<int:dataset_id>', dataset_type, name='dataset_type'),
+
+    path('dataset/status/update/<int:dataset_id>', update_dataset_status_form, name='update_dataset_status_form'),
+    path('dataset/status/update/icon/<int:dataset_id>', update_dataset_status, name='update_dataset_status'),
+    path('dataset/status/update/subscribe/<int:dataset_id>/<str:subscribe>', update_dataset_subscribe,
          name='update_dataset_subscribe'),
 
-    path('dataset/submission/files/add/<int:dataset_id>', submit_files, name='submit_dataset_files'),
-    path('dataset/submission/files/archive/<int:dataset_id>', submit_archive_files, name='archive_dataset_files'),
+    path('dataset/files/add/<int:dataset_id>', submit_files, name='submit_dataset_files'),
+    path('dataset/files/archive/<int:dataset_id>', submit_archive_files, name='archive_dataset_files'),
     path('dataset/files/archive/<int:dataset_id>', get_add_to_archive_form, name='dataset_files_archive_files'),
 
-    path('dataset/submission/files/list/<int:dataset_id>', list_files, name='dataset_files_list'),
-    path('dataset/submission/files/list/<int:dataset_id>/<str:archived>', list_files, name='dataset_files_list'),
+    path('dataset/files/list/<int:dataset_id>', list_files, name='dataset_files_list'),
+    path('dataset/files/list/<int:dataset_id>/<str:archived>', list_files, name='dataset_files_list'),
 
-    path('dataset/submission/files/delete/<int:dataset_id>/', delete_files, {'archived': 'false'}, name='delete_dataset_files'),
-    path('dataset/submission/files/delete/<int:dataset_id>/<str:archived>', delete_files, name='delete_dataset_files'),
+    path('dataset/files/delete/<int:dataset_id>/', delete_files, {'archived': 'false'}, name='delete_dataset_files'),
+    path('dataset/files/delete/<int:dataset_id>/<str:archived>', delete_files, name='delete_dataset_files'),
 
     path('dataset/comment/add/<int:dataset_id>', dataset_comment_update, name='add_dataset_comment'),
     path('dataset/comment/add/<int:dataset_id>/<int:comment_id>', dataset_comment_update,
@@ -567,6 +639,6 @@ urlpatterns = [
     path('dataset/comment/update/<int:dataset_id>/<int:comment_id>', dataset_comment_form, name='dataset_comment_form'),
     path('dataset/comment/list/<int:dataset_id>', dataset_comment_list, name='list_dataset_comments'),
 
-    path('dataset/submission/files/download/<int:dataset_id>/', download_files, {'archived': 'false'},
+    path('dataset/files/download/<int:dataset_id>/', download_files, {'archived': 'false'},
          name='download_dataset_files'),
 ]

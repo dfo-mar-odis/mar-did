@@ -1,10 +1,8 @@
-from django.urls import path
-from django.conf import settings
 from importlib import import_module
 import os
 import pkgutil
 
-from core.views.forms import form_dataset_submission
+from core.views.forms import form_dataset
 
 app_name = 'core'
 urlpatterns = []
@@ -28,4 +26,4 @@ for vpkg in views_pkg:
             except (ImportError, AttributeError) as e:
                 print(f"Could not import urlpatterns from {module_name}: {e}")
 
-urlpatterns += form_dataset_submission.urlpatterns
+urlpatterns += form_dataset.urlpatterns
