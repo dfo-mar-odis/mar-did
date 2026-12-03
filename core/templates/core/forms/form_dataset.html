@@ -29,7 +29,8 @@
         </span>
         {{ dataset.mission.name }} -
         {% if dataset.mission.descriptor %}{{ dataset.mission.descriptor }}{% else %}&lt;
-            {% trans 'No Mission Descriptor Provided' %} &gt;{% endif %} - {{ dataset.datatype.name }}
+            {% trans 'No Mission Descriptor Provided' %} &gt;{% endif %}
+        <span hx-trigger="dataset_type_updated from:body" hx-get="{% url 'core:dataset_type' dataset.pk %}">{% if dataset.datatype %} - {{ dataset.datatype.name }}{% endif %}</span>
         - {% trans 'Dataset Status' %} : <span id="span_id_submission_status"
                                                hx-get="{% url 'core:update_dataset_status' dataset.pk %}"
                                                hx-trigger="load" hx-swap="outerHTML"
@@ -42,19 +43,13 @@
         </div>
     {% endif %}
 
-    {% if user.is_authenticated and status_form %}
-        <form id="form_id_dataset_status">
-            {% crispy status_form %}
-        </form>
-    {% endif %}
-
     <ul class="nav nav-tabs" id="ul_id_dataset_tabs" role="tablist">
         <li class="nav-item" role="presentation">
             <button class="nav-link active" id="dataset_tabs_files" data-bs-toggle="tab"
                     data-bs-target="#div_id_dataset_tabs_files" type="button" role="tab"
                     aria-controls="div_id_dataset_tabs_files" aria-selected="true">
                 <div class="d-flex align-items-center">
-                    <span>{% trans 'Dataset Files' %}</span>
+                    <span>{% trans 'Files' %}</span>
                     <div id="htmx_indicator_dataset_files_list" class="htmx-indicator d-flex align-items-center ms-2">
                         <div class="spinner-border spinner-border-sm text-secondary sm-indicator" role="status">
                             <span class="visually-hidden">Loading...</span>
@@ -78,11 +73,20 @@
                 </div>
             </button>
         </li>
+        {% if user.is_authenticated and status_form %}
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="dataset_tabs_details" data-bs-toggle="tab"
+                    data-bs-target="#div_id_dataset_tabs_details" type="button" role="tab"
+                    aria-controls="div_id_dataset_tabs_details">
+                {% trans 'Details' %}
+            </button>
+        </li>
+        {% endif %}
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="dataset_tabs_comments" data-bs-toggle="tab"
                     data-bs-target="#div_id_dataset_tabs_comments" type="button" role="tab"
                     aria-controls="div_id_dataset_tabs_comments">
-                {% trans 'Dataset Comments' %}
+                {% trans 'Comments' %}
             </button>
         </li>
     </ul>
@@ -162,6 +166,25 @@
                 </div>
             </form>
         </div>
+
+    {% if user.is_authenticated %}
+        <div class="tab-pane fade" id="div_id_dataset_tabs_details" role="tabpanel"
+             aria-labelledby="div_id_dataset_tabs_details">
+
+            {% if type_form %}
+                <form id="form_id_dataset_type">
+                    {% crispy type_form %}
+                </form>
+            {% endif %}
+
+            {% if status_form %}
+                <form id="form_id_dataset_status">
+                    {% crispy status_form %}
+                </form>
+            {% endif %}
+
+        </div>
+    {% endif %}
 
         <div class="tab-pane fade" id="div_id_dataset_tabs_comments" role="tabpanel"
              aria-labelledby="div_id_dataset_tabs_comments">
