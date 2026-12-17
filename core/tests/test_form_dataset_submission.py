@@ -220,7 +220,7 @@ class TestFormWithFiles(AbstractTestWithUsers):
 
         response = self.client.post(reverse_lazy('core:delete_dataset_files', args=[self.dataset.pk]))
         self.assertEqual(response.status_code, 302)
-        self.assertIn(f'/en/login/?next=/en/dataset/submission/{self.dataset.pk}', response.url)
+        self.assertIn(f'/en/login/?next=/en/dataset/{self.dataset.pk}', response.url)
 
     def test_dataset_delete_authenticated(self):
         # an authenticated non-super user should get a HttpResponseForbidden when attempting to delete dataset files
