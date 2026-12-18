@@ -128,9 +128,8 @@ def scan_directories(
     next_dir = []
     in_path = Path(in_root, mission.mission_path) if in_path is None else in_path
 
-    for exclude in settings.INTAKE_DIR_EXCLUSIONS:
-        if re.match(exclude, str(in_path).upper()) is not None:
-            return None
+    if any([True for match in settings.INTAKE_DIR_EXCLUSIONS if re.match(match, str(in_path).upper())]):
+        return None
 
     name = str(in_path).split(os.path.sep)[-1]
     current = {"path": in_path, "name": name, "files": [], "archive": []}
@@ -138,7 +137,7 @@ def scan_directories(
     for p in in_path.iterdir():
         if p.is_dir():
             next_dir.append(p)
-        elif p.is_file():
+        elif p.is_file() and not any([True for match in settings.INTAKE_DIR_EXCLUSIONS if re.match(match, str(p).upper())]):
             # Does the file already exist and has it been modified
             outfile = Path(str(p).replace(str(in_root), str(out_root)))
             if outfile.exists():
