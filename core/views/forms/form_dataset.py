@@ -66,16 +66,25 @@ class DatasetSubmissionArchiveForm(forms.Form):
 
         btn_submit_attrs = {
             'title': _("Archive Previously Loaded Files"),
-            'hx-target': "#div_id_archive_message_form",
+            'hx-target': "#archive_modal",
+            'hx-swap': "outerHTML",
             'hx-indicator': ".htmx-indicator",
-            'hx-post': submit_url
+            'hx-post': submit_url,
+            'onclick': "window.archive_modal.close()"
         }
 
         btn_label = _("Archive Files")
         btn_submit = StrictButton(f'<span class="bi bi-check-square me-2"></span>{btn_label}',
                                   css_class='btn btn-sm btn-primary mb-1',
                                   **btn_submit_attrs)
-
+        btn_label = _("Cancel")
+        btn_submit_attrs['hx-vals'] = '{"cancel": "true"}'
+        btn_cancel = StrictButton(f'<span class="bi bi-x-square me-2"></span>{btn_label}',
+                                  css_class='btn btn-sm btn-secondary mb-1',
+                                  **btn_submit_attrs)
+        dialog_attrs = {
+            'hx-on:load': 'window.archive_modal.showModal()'
+        }
         self.helper = FormHelper()
         self.helper.form_tag = False
         self.helper.layout = Layout(
@@ -84,9 +93,9 @@ class DatasetSubmissionArchiveForm(forms.Form):
                     Column(Field('archive_message'), css_class='form-control-sm'),
                 ),
                 Div(
-                    btn_submit
+                    btn_submit, btn_cancel
                 ),
-                css_id="div_id_archive_message_form"
+                css_id="div_id_archive_message_form", **dialog_attrs
             )
         )
 
@@ -225,101 +234,74 @@ class DatasetCommentsForm(ModelForm):
             button_div.append(btn_submit)
             self.helper.layout.fields[0].fields.append(button_div)
 
-
-# this function is called by the core/partials/form_dataset_submission.html template when files are submitted.
-# It is responsible for validating the files and saving them to the appropriate location.
-#
-# Upon competition, it's expected to replace the button on the form. If successful the function should return an
-# HX-Trigger 'dataset_files_updated' which will trigger a refresh on the file list and will clear the form replacing
-# the form with a new one.
-def submit_files(request, dataset_id):
-    if response := redirect_if_not_authenticated(request):
-        return response
-
-    if request.method == 'POST':
-        files = request.FILES.getlist('files')
-
-        existing_files = file_handler.validate_files(request.user, dataset_id, files)
-        if existing_files:
-            message = _("The following files already exist in the dataset and must be archived before "
-                        "they can be re-submitted: ") + ", ".join(existing_files)
-
-            context = {}
-            context.update(csrf(request))
-            form = render_crispy_form(DatasetSubmissionArchiveForm(dataset_id=dataset_id), context=context)
-
-            message_soup = get_alert('div_id_submission_message', "warning", message)
-            soup = BeautifulSoup(form, 'html.parser')
-
-            div = soup.find(id="div_id_archive_message_form")
-            div.insert(0, message_soup)
-            return HttpResponse(soup)
-
-        error_message = None
-        try:
-            file_handler.save_files(request.user, dataset_id, files)
-        except AttributeError as e:
-            # This might be a good place to automate an e-mail to a sysadmin to add a configuration
-            # for the missing datatype location.
-            logger.exception(e)
-            error_message = str(e)
-        except Exception as e:
-            logger.exception(e)
-            error_message = _("An error has occurred") + " : " + str(e)
-
-        if error_message:
-            dataset = Datasets.objects.get(pk=dataset_id)
-            soup = BeautifulSoup('<div id="div_id_upload_error_message"></div>', 'html.parser')
-
-            fds = BeautifulSoup(render_to_string('core/partials/form_dataset_submission.html', context={'dataset': dataset}), 'html.parser')
-            button = fds.find(id='btn_id_form_submit')
-            message_soup = get_alert('div_id_submission_message', "danger", error_message)
-
-            div = soup.find(id="div_id_upload_error_message")
-            div.append(message_soup)
-            div.append(button)
-            return HttpResponse(div)
-
-        response = HttpResponse()
-        response['HX-Trigger'] = "dataset_files_updated"
-        return response
-
-    return HttpResponse()
-
-
 def submit_archive_files(request, dataset_id):
     if response := redirect_if_not_authenticated(request):
         return response
 
-    if request.method == 'POST':
-        post_vars = request.POST.copy()
+    if request.method == 'GET':
+        soup = BeautifulSoup("", "html.parser")
+        form = DatasetSubmissionArchiveForm(dataset_id=dataset_id)
+
+        soup.append(dialog := soup.new_tag("dialog", attrs={"id": "archive_modal"}))
+        dialog.append(BeautifulSoup(render_crispy_form(form), "html.parser"))
+        return HttpResponse(soup)
+
+    if request.method == 'POST' and 'cancel' not in request.POST:
+        # The user may be uploading new files to replace existing files, if uploading new files we'll find
+        # files that share the names of the new files being uploaded. If the user is archiving existing files
+        # without replacing them, then we'll use the IDs from the 'dataset_files' variable to find the files
+        # to archive.
         files = request.FILES.getlist('files')
+        file_ids = [int(fid) for fid in request.POST.getlist('dataset_files') if fid != '']
 
-        form = DatasetSubmissionArchiveForm(dataset_id=dataset_id, data=post_vars)
+        form = DatasetSubmissionArchiveForm(dataset_id=dataset_id, data=request.POST)
+        existing_files = []
+        file_names = []
+        if files:
+            file_names = [file.name for file in files]
+            existing_files = file_handler.validate_files_by_name(request.user, dataset_id, file_names)
+        elif file_ids:
+            existing_files = file_handler.validate_files_by_id(request.user, dataset_id, file_ids)
 
-        if form.is_valid():
-            message = form.cleaned_data['archive_message']
+        if existing_files:
+            if form.is_valid():
+                message = form.cleaned_data['archive_message']
 
-            existing_files = file_handler.validate_files(request.user, dataset_id, files)
+                try:
+                    file_handler.archive_files_by_name(request.user, dataset_id, [f.filename for f in existing_files], message)
 
-            try:
-                file_handler.archive_files_by_name(request.user, dataset_id, existing_files, message)
+                except Exception as ex:
+                    logger.error("Failed to archive files and save new files.")
+                    logger.exception(ex)
+                    form.add_error(None, _("An unexpected error occurred while archiving and saving files."))
+                    form.add_error(None, str(ex))
 
-                for status in file_handler.save_files(request.user, dataset_id, files):
-                    logger.debug(f"file: {status['file']} - exception: {status['exception']}")
+                    soup = BeautifulSoup("", "html.parser")
+                    soup.append(dialog := soup.new_tag("dialog", attrs={"id": "archive_modal"}))
+                    dialog.append(BeautifulSoup(render_crispy_form(form), "html.parser"))
+                    return HttpResponse(soup)
+            else:
+                soup = BeautifulSoup("", "html.parser")
+                soup.append(dialog := soup.new_tag("dialog", attrs={"id": "archive_modal"}))
+                dialog.append(BeautifulSoup(render_crispy_form(form), "html.parser"))
+                if file_names:
+                    msg_area = dialog.find(id="div_id_archive_message_form")
+                    msg_area.append(alert:=soup.new_tag("div", attrs={"class": "alert alert-warning"}))
+                    alert.append(msg:=soup.new_tag("div"))
+                    msg.string = _("One or more files already exist.")
+                    alert.append(ul:=soup.new_tag("ul", attrs={"class": "overflow-auto", "style": "max-height: 100px;"}))
+                    for f in existing_files:
+                        ul.append(li:=soup.new_tag("li"))
+                        li.string = f.filename
+                return HttpResponse(soup)
 
-                response = HttpResponse()
-                response['HX-Trigger'] = "dataset_files_updated"
-                return response
-            except Exception as ex:
-                logger.error("Failed to archive files and save new files.")
-                logger.exception(ex)
-                form.add_error(None, _("An unexpected error occurred while archiving and saving files."))
-                form.add_error(None, str(ex))
+        if files:
+            for status in file_handler.save_files(request.user, dataset_id, files):
+                logger.debug(f"file: {status['file']} - exception: {status['exception']}")
 
-        return HttpResponse(render_crispy_form(form))
-
-    return HttpResponse()
+    response = HttpResponse()
+    response['HX-Trigger'] = "dataset_files_updated, dataset_archive_files_updated "
+    return response
 
 
 def list_files(request, dataset_id, **kwargs):
@@ -491,7 +473,7 @@ def get_add_to_archive_form(request, dataset_id, **kwargs):
     triggers = []
     if request.method == 'POST':
         file_ids = request.POST.getlist('dataset_files', [])
-        message = request.POST.get("dataset_archive_reason", "").strip() or None
+        message = request.POST.get("archive_message", "").strip() or None
 
         try:
             file_handler.archive_files_by_id(request.user, dataset_id, file_ids, message)
@@ -621,9 +603,7 @@ urlpatterns = [
     path('dataset/status/update/subscribe/<int:dataset_id>/<str:subscribe>', update_dataset_subscribe,
          name='update_dataset_subscribe'),
 
-    path('dataset/files/add/<int:dataset_id>', submit_files, name='submit_dataset_files'),
     path('dataset/files/archive/<int:dataset_id>', submit_archive_files, name='archive_dataset_files'),
-    path('dataset/files/archive/<int:dataset_id>', get_add_to_archive_form, name='dataset_files_archive_files'),
 
     path('dataset/files/list/<int:dataset_id>', list_files, name='dataset_files_list'),
     path('dataset/files/list/<int:dataset_id>/<str:archived>', list_files, name='dataset_files_list'),

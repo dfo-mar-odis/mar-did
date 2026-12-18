@@ -69,7 +69,7 @@ class TestFileUpload(MardidTestCase):
             if os.path.exists(output_path):
                 shutil.rmtree(output_path)
 
-    def test_file_validation(self):
+    def test_file_validation_by_name(self):
         dataset = core_factory_floor.MissionDatasetFactory.create(datatype=models.DataTypes.objects.get(pk=1), directory=r"\test")
 
         mock_files = [
@@ -77,10 +77,10 @@ class TestFileUpload(MardidTestCase):
             SimpleUploadedFile("file2.txt", b"Content of file 2"),
             SimpleUploadedFile("file3.txt", b"Content of file 3"),
         ]
-
+        file_names = [f.name for f in mock_files]
         # First upload should succeed
-        existing_files = file_handler.validate_files(user=self.user, dataset_id=dataset.pk, files=mock_files)
-        self.assertIsNone(existing_files, "Expected no existing files on first validation.")
+        existing_files = file_handler.validate_files_by_name(user=self.user, dataset_id=dataset.pk, files=file_names)
+        assert len(existing_files) <= 0, "Expected no existing files on first validation."
 
         # Simulate saving the files to the dataset
         for file in mock_files:
@@ -90,7 +90,29 @@ class TestFileUpload(MardidTestCase):
                                             is_archived=False)
 
         # Second upload with the same files should fail
-        existing_files = file_handler.validate_files(user=self.user, dataset_id=dataset.pk, files=mock_files)
+        existing_files = file_handler.validate_files_by_name(user=self.user, dataset_id=dataset.pk, files=file_names)
+        self.assertIsNotNone(existing_files, "Expected existing files on second validation.")
+
+    def test_file_validation_by_id(self):
+        dataset = core_factory_floor.MissionDatasetFactory.create(datatype=models.DataTypes.objects.get(pk=1), directory=r"\test")
+
+        mock_files = [
+            SimpleUploadedFile("file1.txt", b"Content of file 1"),
+            SimpleUploadedFile("file2.txt", b"Content of file 2"),
+            SimpleUploadedFile("file3.txt", b"Content of file 3"),
+        ]
+
+        file_ids: list[int] = []
+        # Simulate saving the files to the dataset
+        for file in mock_files:
+            m_user = MardidUser.from_django_user(self.user)
+            fid = models.DataFiles.objects.create(dataset=dataset, filename=file.name,
+                                            file_type=models.FileTypes.objects.first(), submitted_by=m_user,
+                                            is_archived=False)
+            file_ids.append(fid.pk)
+
+        # Second upload with the same files should fail
+        existing_files = file_handler.validate_files_by_id(user=self.user, dataset_id=dataset.pk, files=file_ids)
         self.assertIsNotNone(existing_files, "Expected existing files on second validation.")
 
     @tag('test_file_validation_should_not_return_archived_files')
@@ -105,8 +127,9 @@ class TestFileUpload(MardidTestCase):
                                             file_type=models.FileTypes.objects.first(), submitted_by=m_user,
                                             is_archived=False)
 
+        file_names = [mock_file.name]
         # Validate the file exists
-        existing_files = file_handler.validate_files(user=self.user, dataset_id=dataset.pk, files=[mock_file])
+        existing_files = file_handler.validate_files_by_name(user=self.user, dataset_id=dataset.pk, files=file_names)
         self.assertIsNotNone(existing_files, "Expected existing files on validation.")
 
         # Mark the file as archived
@@ -114,8 +137,8 @@ class TestFileUpload(MardidTestCase):
         data_file.save()
 
         # Validate the file is no longer returned by validation
-        existing_files = file_handler.validate_files(user=self.user, dataset_id=dataset.pk, files=[mock_file])
-        self.assertIsNone(existing_files, "Expected no existing files after archiving.")
+        existing_files = file_handler.validate_files_by_name(user=self.user, dataset_id=dataset.pk, files=file_names)
+        assert len(existing_files) <= 0, "Expected no existing files on first validation."
 
     @tag('test_archive_files_success')
     def test_archive_files_success(self):
