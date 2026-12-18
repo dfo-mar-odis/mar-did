@@ -981,6 +981,16 @@ def move_data_directory(request, mission_id, copy: bool = True):
             res = file_intake.intake_files(user, mission, Path(intake_path), datatype_id, copy=copy)
             if res['needs_archive']:
                 files = {"message": _("File(s) need to be archived"), "files": res['needs_archive']}
+            if res['created']:
+                # todo: leave a text file of moved files.
+                moved_files: list[models.DataFiles] = res['created']
+                report = Path(settings.MEDIA_IN, mission.mission_path, 'files_moved.txt')
+                with open(report, "w+", newline='\n') as file_out:
+                    date = datetime.now()
+                    file_out.writelines([f"{date}\n\n"])
+                    file_out.writelines([f"{elm.filename}\n" for elm in moved_files])
+                    file_out.writelines([f"\n{'='*50}\n"])
+
         except Exception as e:
             logger.exception(e)
             files = {"message": str(e), "files":[f for f in Path(intake_path).iterdir() if f.is_file()]}
@@ -993,7 +1003,7 @@ def move_data_directory(request, mission_id, copy: bool = True):
                 "path": intake_path,
                 "files": files['files'],
                 "datasets": [dt for dt in datatypes],
-                "selected": int(datatype_id),
+                "selected": int(datatype_id) if datatype_id else None,
                 "message": files["message"],
             }
             intake_html = render_to_string('core/partials/components/file_intake_card.html', context=context)

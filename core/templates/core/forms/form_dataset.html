@@ -106,19 +106,8 @@
                         <span class="bi bi-filetype-pdf me-1"></span>{% trans "Download Selected" %}
                     </button>
                     {% if request.user.is_authenticated %}
-                        <button type="button" class="btn btn-sm btn-warning" onclick="window.dataset_modal.showModal()"><span class="bi bi-filetype-pdf me-1"></span>{% trans "Archive Selected" %}</button>
-                        <dialog id="dataset_modal">
-                            <label for="textarea_data_archive_reason">{% trans "Reason for archival" %}</label>
-                            <textarea id="textarea_data_archive_reason" rows="2" cols="60" name="dataset_archive_reason" class="form-control mb-2"></textarea>
-                            <button type="button" class="btn btn-sm btn-warning" onclick="window.dataset_modal.close()"
-                                    name="dataset_files_archive" title="{% trans "Archive Selected Files" %}"
-                                    hx-target="#div_id_dataset_tabs_message"
-                                    hx-post="{% url 'core:dataset_files_archive_files' dataset.pk %}"
-                                    hx-include="#dataset_files_form"
-                                    hx-indicator=".htmx-indicator"
-                                ><span class="bi bi-safe me-1"></span>{% trans "Archive Selected" %}</button>
-                                <button type="button" class="btn btn-sm btn-secondary" onclick="window.dataset_modal.close()">{% trans "Cancel" %}</button>
-                        </dialog>
+                        <button type="button" class="btn btn-sm btn-warning" hx-get="{% url "core:archive_dataset_files" dataset.pk %}" hx-swap="after"><span class="bi bi-filetype-pdf me-1"></span>{% trans "Archive Selected" %}</button>
+{#                        <dialog id="dataset_modal"></dialog>#}
                         {% if request.user.is_superuser %}
                             <button type="button" class="btn btn-sm btn-danger"
                                     name="dataset_files_delete" title="{% trans "Remove Files and Database Tracking" %}"

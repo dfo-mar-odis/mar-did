@@ -1,5 +1,8 @@
+from io import BytesIO
 from pathlib import Path
 
+from django.conf import settings
+from django.core.files import File
 from django.db import models
 from django.utils.translation import gettext as _
 
@@ -479,6 +482,16 @@ class DataFiles(models.Model):
     class Meta:
         db_table = 'md_files'
         ordering = ['filename']
+
+    @property
+    def file(self) -> File:
+        file_loc = Path(settings.MEDIA_OUT, self.dataset.mission.mission_path, self.dataset.directory, self.filename)
+        if not file_loc.exists():
+            raise FileNotFoundError(f"File not found at {file_loc}")
+
+        with open(file_loc, 'rb') as file:
+            file_pointer = File(file).read()
+        return File(file_pointer, self.filename)
 
     @property
     def archived_filename(self):

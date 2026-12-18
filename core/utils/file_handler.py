@@ -62,13 +62,13 @@ def validate_files_by_id(user: User, dataset_id: int, files: list[int]) -> list[
 
     return existing_files if len(existing_files) > 0 else []
 
-def save_files(user: User, dataset_id: int, files: list[File]):
+def save_files(user: User, dataset_id: int, files: list[File]) -> list[dict[str, str]]:
 
     if user is None or not user.is_authenticated:
         raise PermissionError("Only authenticated users can upload files.")
 
     if len(files) <= 0:
-        return
+        return []
 
     dataset = models.Datasets.objects.get(pk=dataset_id)
 
