@@ -34,21 +34,33 @@ def get_archive_path(dataset_id) -> Path:
     return archive_path
 
 
-# Returns a list of files that area already tracked by the database for the given dataset.
-def validate_files(user: User, dataset_id: int, files: list) -> list | None:
+def _get_dataset(user: User, dataset_id: int) -> models.Datasets:
     if user is None or not user.is_authenticated:
         raise PermissionError("Only authenticated users can upload files.")
 
-    file_names = [file.name for file in files]
-
     dataset = models.Datasets.objects.get(pk=dataset_id)
 
+    return dataset
+
+# Returns a list of files that are already tracked by the database for the given dataset.
+def validate_files_by_name(user: User, dataset_id: int, files: list[str]) -> list[models.DataFiles]:
+    dataset = _get_dataset(user, dataset_id)
+
     # Fetch all existing file names in the dataset in one query
-    existing_file_names = set(dataset.files.filter(filename__in=file_names, is_archived=False).values_list('filename', flat=True))
+    existing_file_names = set(dataset.files.filter(filename__in=files, is_archived=False))
     existing_files = list(existing_file_names)
 
-    return existing_files if len(existing_files) > 0 else None
+    return existing_files if len(existing_files) > 0 else []
 
+# Returns a list of files that are already tracked by the database for the given dataset.
+def validate_files_by_id(user: User, dataset_id: int, files: list[int]) -> list[models.DataFiles]:
+    dataset = _get_dataset(user, dataset_id)
+
+    # Fetch all existing file names in the dataset in one query
+    existing_file_names = set(dataset.files.filter(pk__in=files, is_archived=False))
+    existing_files = list(existing_file_names)
+
+    return existing_files if len(existing_files) > 0 else []
 
 def save_files(user: User, dataset_id: int, files: list[File]):
 
